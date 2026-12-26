@@ -1,4 +1,4 @@
--- DBH Vehicle Inspector v5
+-- DBH Vehicle Inspector v6
 local function log(s) print("[DBHVI] "..s.."\n") end
 local function safe(f)
     local ok,v=pcall(f)
@@ -25,8 +25,7 @@ local function label(s)
         :gsub(" BL$"," Rear Left"):gsub(" BR$"," Rear Right"))
 end
 local function list(car,remaining,total)
-    local seen,empty,wrong={}, {}, {}
-    local possible,byName,byAddress={},{},{}
+    local seen,empty,swaps={},{},{}
     local n=0
     local function visit(actor,depth)
         if depth>5 then return end
@@ -49,70 +48,34 @@ local function list(car,remaining,total)
             log("detail "..name(slot).." parent="..cls(actor).." initial="..classfield("InitialCarEquipableActorClass")
                 .." default="..classfield("CarEquipableActorClass").." tuning="..classfield("TuningCarEquipable")
                 .." removable="..tostring(prop(slot,"CanBeRemoved")).." type="..tostring(prop(slot,"CarPart")))
-            local record={empty=not valid(part),title=valid(expected) and (id:match("^BP_Plate_%d+_C$") and "License plate" or label(id)) or nil}
-            byAddress[slot:GetAddress()]=record
-            local key=name(slot)
-            if byName[key]~=nil then byName[key]=false else byName[key]=record end
-            if valid(expected) then
+            if correct==true and valid(expected) and prop(slot,"CanBeRemoved")==true then
                 n=n+1
+                local title=label(id)
+                if id:match("^BP_Plate_%d+_C$") then title="License plate"
+                elseif id:find("FrontBumper") then title="Front bumper"
+                elseif id:find("RearBumper") then title="Rear bumper" end
                 if not valid(part) then
-                    local title=id:match("^BP_Plate_%d+_C$") and "License plate" or label(id)
                     empty[#empty+1]=title
-                    if correct==true then possible[#possible+1]=title end
-                elseif correct==false and cls(part)~=id then
-                    wrong[#wrong+1]=label(id).." (replace)"
+                elseif cls(part)~=id then
+                    swaps[#swaps+1]=title.." (non-stock)"
                 end
             end
             if valid(part) then visit(part,depth+1) end
         end)
     end
     visit(car,0)
-    log("slots="..n.." empty="..#empty.." mismatched="..#wrong.." HUD="..remaining)
-    for _,k in ipairs({"MapEquipable","MapComponentEquipable","DetachedParts","AttachedActors"}) do
-        local map=prop(car,k)
-        if map then
-            local count=safe(function() return map:GetArrayNum() end) or safe(function() return #map end)
-            log(k.." size="..tostring(count))
-        end
-    end
-    local function mapped()
-        local map=prop(car,"MapComponentEquipable")
-        if not map or #map~=total then return end
-        local matched,used,missing=0,{},{}
-        local function resolve(param)
-            local x=param:get()
-            if valid(x) then return byAddress[x:GetAddress()],name(x) end
-            local k=safe(function() return x:ToString() end) or tostring(x)
-            return byName[k],k
-        end
-        map:ForEach(function(k,v)
-            local a,ka=resolve(k)
-            local b,kb=resolve(v)
-            local entry=a or b
-            log("map "..ka.." -> "..kb)
-            if entry and not used[entry] and not (a and b and a~=b) then
-                used[entry]=true
-                matched=matched+1
-                if entry.empty then missing[#missing+1]=entry.title or "Unidentified part" end
-            end
-        end)
-        log("mapped="..matched.." empty="..#missing)
-        if matched==total and #missing==remaining then table.sort(missing); return missing end
-    end
-    local ok,result=pcall(mapped)
-    if ok and result then return result end
-    if not ok then log("map error "..tostring(result)) end
-    if n~=total or #empty+#wrong~=remaining then
-        table.sort(possible)
-        if #possible==0 or #possible>remaining then return {"Parts not yet identified"} end
-        local rows={"Check these slots"}
-        for _,v in ipairs(possible) do rows[#rows+1]=v end
-        if #possible<remaining then rows[#rows+1]="Unidentified: "..(remaining-#possible) end
-        return rows
-    end
-    for _,v in ipairs(wrong) do empty[#empty+1]=v end
+    log("original removable="..n.." empty="..#empty.." changed="..#swaps.." HUD="..remaining.."/"..total)
     table.sort(empty)
-    return empty
+    table.sort(swaps)
+    if n==total and #empty+#swaps==remaining then
+        for _,v in ipairs(swaps) do empty[#empty+1]=v end
+        return empty
+    end
+    if #empty==0 or #empty>remaining then return {"Parts not yet identified"} end
+    local rows={"Check these slots"}
+    for _,v in ipairs(empty) do rows[#rows+1]=v end
+    if #empty<remaining then rows[#rows+1]="Unidentified: "..(remaining-#empty) end
+    return rows
 end
 local active
 local function pages(header,items)
@@ -215,4 +178,4 @@ local function navigate(delta)
 end
 RegisterKeyBind(Key.LEFT,function() navigate(-1) end)
 RegisterKeyBind(Key.RIGHT,function() navigate(1) end)
-log("v5 ready")
+log("v6 ready")

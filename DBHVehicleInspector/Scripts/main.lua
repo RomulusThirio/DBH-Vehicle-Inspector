@@ -1,4 +1,4 @@
--- DBH Vehicle Inspector v7
+-- DBH Vehicle Inspector v8
 local function log(s) print("[DBHVI] "..s.."\n") end
 local function safe(f)
     local ok,v=pcall(f)
@@ -184,21 +184,4 @@ local function bind(key,fn)
 end
 local left=bind(Key.LEFT_ARROW or 0x25,function() navigate(-1) end)
 local right=bind(Key.RIGHT_ARROW or 0x27,function() navigate(1) end)
-bind(Key.K,function()
-    ExecuteInGameThread(function()
-        local a=active
-        if not a or not valid(a.row) then return end
-        if a.saved then
-            a.panels,a.page=a.saved,a.previous
-            a.saved=nil
-        else
-            a.saved,a.previous=a.panels,a.page
-            local sample={}
-            for i=1,35 do sample[i]="Sample part "..i end
-            a.panels=pages("Page test - K to return",sample)
-            a.page=1
-        end
-        a.row:SetText(FText(a.panels[a.page]))
-    end)
-end)
-log("v7 ready arrows="..tostring(left and right))
+log("v8 ready arrows="..tostring(left and right))

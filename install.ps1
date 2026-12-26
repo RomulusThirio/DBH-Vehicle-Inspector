@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$DBH_BUILD = 'v4'
+$DBH_BUILD = 'v5'
 $ProgressPreference = 'SilentlyContinue'
 $rule = '  ' + ('-' * 56)
 Write-Host ''
@@ -36,7 +36,7 @@ New-Item -Type Directory -Path $work | Out-Null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $rev = '263fb2ecd29465e8fb375395d5f818862c8e2ab8'
+    $rev = '87fcd36a198917dcc9e40fd70ddd6424b1b5a241'
     $dest = "$loader\Mods\DBHVehicleInspector\Scripts\main.lua"
     $old = 'Not installed'
     if (Test-Path -LiteralPath $dest) {
@@ -82,6 +82,7 @@ try {
     Write-Host '  IN GAME' -ForegroundColor Magenta
     Write-Host '  Aim at a car until its parts counter appears.'
     Write-Host '  [J]  Show or hide the inspection list'
+    Write-Host '  [Left / Right]  Change pages on long lists'
     Write-Host ''
     Write-Host '  Run this same launcher for updates.' -ForegroundColor Gray
     Write-Host '  Log in the game folder' -ForegroundColor DarkGray

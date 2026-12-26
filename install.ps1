@@ -1,4 +1,11 @@
 $ErrorActionPreference = 'Stop'
+$DBH_BUILD = 'v3'
+$ProgressPreference = 'SilentlyContinue'
+$rule = '  ' + ('-' * 56)
+Write-Host ''
+Write-Host '  DBH VEHICLE INSPECTOR' -ForegroundColor Magenta
+Write-Host "  Drive Beyond Horizons    /    $DBH_BUILD diagnostic" -ForegroundColor Gray
+Write-Host $rule -ForegroundColor DarkGray
 $steam = @($env:SteamPath, (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath, "${env:ProgramFiles(x86)}\Steam") | Where-Object { $_ -and (Test-Path "$_\steamapps\libraryfolders.vdf") } | Select-Object -First 1
 if (!$steam) { throw 'Could not locate Steam. Set SteamPath to the Steam folder.' }
 $libraries = @($steam) + @(foreach ($line in Get-Content "$steam\steamapps\libraryfolders.vdf" -Encoding UTF8) {
@@ -14,7 +21,9 @@ $game = foreach ($library in $libraries | Select-Object -Unique) {
     }
 }
 if (!$game) { throw 'Steam app 2625420 was not found. Finish installing Drive Beyond Horizons first.' }
-Write-Host "Game found at $game"
+$drive = [IO.Path]::GetPathRoot($game)
+$build = if ($data -match '"buildid"\s+"(\d+)"') { "   Build " + $Matches[1] } else { '' }
+Write-Host "  [1/4]  Steam game     Found on $drive$build"
 if (Get-Process -Name 'DriveBeyondHorizons*' -ErrorAction SilentlyContinue) { throw 'Close Drive Beyond Horizons and retry.' }
 $loader = "$game\ue4ss"
 $proxy = "$game\dwmapi.dll"
@@ -26,13 +35,20 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -Type Directory -Path $work | Out-Null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $DBH_BUILD = 'v3'
+
     $rev = '7f0c49bef5cf30e37af1def46ad8de403e2a54ad'
+    $dest = "$loader\Mods\DBHVehicleInspector\Scripts\main.lua"
+    $old = 'Not installed'
+    if (Test-Path -LiteralPath $dest) {
+        $old = 'Unknown version'
+        if ((Get-Content -LiteralPath $dest -Raw) -match '(v[0-9.]+) ready') { $old = $Matches[1] }
+    }
+    Write-Host "  [2/4]  Inspector      $old  ->  $DBH_BUILD"
     Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/RomulusThirio/DBH-Vehicle-Inspector/$rev/DBHVehicleInspector/Scripts/main.lua" -OutFile "$work\main.lua"
     if (!(Select-String -LiteralPath "$work\main.lua" -SimpleMatch 'RegisterKeyBind(Key.J' -Quiet)) { throw 'Invalid mod download.' }
     if (!(Select-String -LiteralPath "$work\main.lua" -SimpleMatch "$DBH_BUILD ready" -Quiet)) { throw 'Downloaded version mismatch.' }
     if ($new) {
-        Write-Host 'Downloading UE4SS v4.0.0 from its official release...'
+        Write-Host '  [3/4]  UE4SS          Installing v4.0.0...'
         $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/UE4SS-RE/RE-UE4SS/releases/tags/v4.0.0'
         $asset = $release.assets | Where-Object { $_.name -eq 'UE4SS_v4.0.0.zip' }
         if (!$asset -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Could not verify the UE4SS release metadata.' }
@@ -42,17 +58,35 @@ try {
         if (!(Test-Path "$work\stage\ue4ss\UE4SS.dll") -or !(Test-Path "$work\stage\dwmapi.dll")) { throw 'Unexpected loader layout.' }
         Copy-Item -LiteralPath "$work\stage\ue4ss" -Destination $loader -Recurse
         [IO.File]::Copy("$work\stage\dwmapi.dll",$proxy,$false)
+    } else {
+        Write-Host '  [3/4]  UE4SS          Already installed'
     }
     $mod = "$loader\Mods\DBHVehicleInspector"
     [IO.Directory]::CreateDirectory("$mod\Scripts") | Out-Null
-    $dest = "$mod\Scripts\main.lua"
-    if (Test-Path $dest) { Copy-Item -LiteralPath $dest -Destination "$dest.previous" -Force }
-    Copy-Item -LiteralPath "$work\main.lua" -Destination $dest -Force
+    $result = 'Installed'
+    if (Test-Path -LiteralPath $dest) {
+        if ((Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath "$work\main.lua").Hash) {
+            $result = 'Already current'
+        } else {
+            Copy-Item -LiteralPath $dest -Destination "$dest.previous" -Force
+            $result = 'Updated'
+        }
+    }
+    if ($result -ne 'Already current') { Copy-Item -LiteralPath "$work\main.lua" -Destination $dest -Force }
     [IO.File]::WriteAllText("$mod\enabled.txt",'')
     if ((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath "$work\main.lua").Hash) { throw 'Installed file verification failed.' }
-    Write-Host "DBH Vehicle Inspector $DBH_BUILD installed and verified." -ForegroundColor Green
-    Write-Host 'Diagnostic build installed. Aim at a vehicle with the part count visible and press J once. Press J again to hide the list.'
-    Write-Host "Local results: $loader\UE4SS.log"
+    Write-Host "  [4/4]  Verification   Files match"
+    Write-Host $rule -ForegroundColor DarkGray
+    Write-Host "  $result  |  DBH Vehicle Inspector $DBH_BUILD" -ForegroundColor Green
+    Write-Host ''
+    Write-Host '  IN GAME' -ForegroundColor Magenta
+    Write-Host '  Aim at a car until its parts counter appears.'
+    Write-Host '  [J]  Show or hide the inspection list'
+    Write-Host ''
+    Write-Host '  Run this same launcher for updates.' -ForegroundColor Gray
+    Write-Host '  Log in the game folder' -ForegroundColor DarkGray
+    Write-Host '  DriveBeyondHorizons\Binaries\Win64\ue4ss\UE4SS.log' -ForegroundColor Gray
+    Write-Host ''
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }

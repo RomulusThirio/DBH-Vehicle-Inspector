@@ -1,4 +1,4 @@
--- DBH Vehicle Inspector v4
+-- DBH Vehicle Inspector v5
 local function log(s) print("[DBHVI] "..s.."\n") end
 local function safe(f)
     local ok,v=pcall(f)
@@ -26,7 +26,7 @@ local function label(s)
 end
 local function list(car,remaining,total)
     local seen,empty,wrong={}, {}, {}
-    local possible={}
+    local possible,byName,byAddress={},{},{}
     local n=0
     local function visit(actor,depth)
         if depth>5 then return end
@@ -49,6 +49,10 @@ local function list(car,remaining,total)
             log("detail "..name(slot).." parent="..cls(actor).." initial="..classfield("InitialCarEquipableActorClass")
                 .." default="..classfield("CarEquipableActorClass").." tuning="..classfield("TuningCarEquipable")
                 .." removable="..tostring(prop(slot,"CanBeRemoved")).." type="..tostring(prop(slot,"CarPart")))
+            local record={empty=not valid(part),title=valid(expected) and (id:match("^BP_Plate_%d+_C$") and "License plate" or label(id)) or nil}
+            byAddress[slot:GetAddress()]=record
+            local key=name(slot)
+            if byName[key]~=nil then byName[key]=false else byName[key]=record end
             if valid(expected) then
                 n=n+1
                 if not valid(part) then
@@ -71,6 +75,33 @@ local function list(car,remaining,total)
             log(k.." size="..tostring(count))
         end
     end
+    local function mapped()
+        local map=prop(car,"MapComponentEquipable")
+        if not map or #map~=total then return end
+        local matched,used,missing=0,{},{}
+        local function resolve(param)
+            local x=param:get()
+            if valid(x) then return byAddress[x:GetAddress()],name(x) end
+            local k=safe(function() return x:ToString() end) or tostring(x)
+            return byName[k],k
+        end
+        map:ForEach(function(k,v)
+            local a,ka=resolve(k)
+            local b,kb=resolve(v)
+            local entry=a or b
+            log("map "..ka.." -> "..kb)
+            if entry and not used[entry] and not (a and b and a~=b) then
+                used[entry]=true
+                matched=matched+1
+                if entry.empty then missing[#missing+1]=entry.title or "Unidentified part" end
+            end
+        end)
+        log("mapped="..matched.." empty="..#missing)
+        if matched==total and #missing==remaining then table.sort(missing); return missing end
+    end
+    local ok,result=pcall(mapped)
+    if ok and result then return result end
+    if not ok then log("map error "..tostring(result)) end
     if n~=total or #empty+#wrong~=remaining then
         table.sort(possible)
         if #possible==0 or #possible>remaining then return {"Parts not yet identified"} end
@@ -84,6 +115,28 @@ local function list(car,remaining,total)
     return empty
 end
 local active
+local function pages(header,items)
+    local counts,keys={},{}
+    local hint=items[1]=="Check these slots"
+    if hint then header=header.."\nCheck these slots" end
+    for i=hint and 2 or 1,#items do
+        local k=items[i]
+        if not counts[k] then keys[#keys+1]=k end
+        counts[k]=(counts[k] or 0)+1
+    end
+    local out={}
+    local total=math.max(1,math.ceil(#keys/7))
+    for page=1,total do
+        local lines={header}
+        for i=7*page-6,math.min(#keys,7*page) do
+            local k=keys[i]
+            lines[#lines+1]=k..(counts[k]>1 and (" x"..counts[k]) or "")
+        end
+        if total>1 then lines[#lines+1]="[<]  "..page.." / "..total.."  [>]" end
+        out[page]=table.concat(lines,"\n")
+    end
+    return out
+end
 local function clear()
     local a=active
     active=nil
@@ -112,21 +165,21 @@ local function inspect()
                 local missing=tonumber(b)-tonumber(a)
                 log("visible "..s)
                 local msg=missing==0 and "All original parts fitted" or ("Missing parts: "..missing)
+                local entries={}
                 if car and missing>0 then
                     local ok,items=pcall(list,car,missing,tonumber(b))
                     if not ok then log("slots error "..tostring(items))
-                    elseif items then
-                        for i=1,math.min(8,#items) do msg=msg.."\n"..items[i] end
-                        if #items>8 then msg=msg.."\n+"..(#items-8).." more" end
-                    end
+                    elseif items then entries=items end
                 end
+                local panels=pages(msg,entries)
+                msg=panels[1]
                 local row=StaticConstructObject(StaticFindObject("/Script/UMG.TextBlock"),t:GetOuter())
                 assert(valid(row),"TextBlock unavailable")
                 safe(function() row:SetFont(t.Font) end)
                 row:SetText(FText(msg))
                 row:SetVisibility(4)
                 assert(valid(box:AddChildToVerticalBox(row)),"no slot")
-                local current={row=row}
+                local current={row=row,panels=panels,page=1}
                 active=current
                 log("added "..msg)
                 local function check()
@@ -152,4 +205,14 @@ RegisterKeyBind(Key.J,function()
         if not ok then log("error "..tostring(e)) end
     end)
 end)
-log("v4 ready")
+local function navigate(delta)
+    ExecuteInGameThread(function()
+        local a=active
+        if not a or #a.panels<2 or not valid(a.row) then return end
+        a.page=(a.page-1+delta)%#a.panels+1
+        a.row:SetText(FText(a.panels[a.page]))
+    end)
+end
+RegisterKeyBind(Key.LEFT,function() navigate(-1) end)
+RegisterKeyBind(Key.RIGHT,function() navigate(1) end)
+log("v5 ready")

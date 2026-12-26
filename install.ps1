@@ -26,7 +26,7 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -Type Directory -Path $work | Out-Null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $rev = 'e434695b2ce9859682f43cc3a6bc423fa577fb69'
+    $rev = '4024e7eba1c7c008f3babb6dab20070a1a618bb2'
     Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/RomulusThirio/DBH-Vehicle-Inspector/$rev/DBHVehicleInspector/Scripts/main.lua" -OutFile "$work\main.lua"
     if (!(Select-String -LiteralPath "$work\main.lua" -SimpleMatch 'RegisterKeyBind(Key.J' -Quiet)) { throw 'Invalid mod download.' }
     if ($new) {
@@ -47,7 +47,7 @@ try {
     if (Test-Path $dest) { Copy-Item -LiteralPath $dest -Destination "$dest.previous" -Force }
     Copy-Item -LiteralPath "$work\main.lua" -Destination $dest -Force
     [IO.File]::WriteAllText("$mod\enabled.txt",'')
-    Write-Host 'Diagnostic build installed. Aim at a vehicle with the part count visible and press J once. No new panel yet.'
+    Write-Host 'Diagnostic build installed. Aim at a vehicle with the part count visible and press J once. Look for a missing count for five seconds.'
     Write-Host "Local results: $loader\UE4SS.log"
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force

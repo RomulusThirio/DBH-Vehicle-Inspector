@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$DBH_BUILD = 'v3'
+$DBH_BUILD = 'v4'
 $ProgressPreference = 'SilentlyContinue'
 $rule = '  ' + ('-' * 56)
 Write-Host ''
@@ -36,7 +36,7 @@ New-Item -Type Directory -Path $work | Out-Null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $rev = '7f0c49bef5cf30e37af1def46ad8de403e2a54ad'
+    $rev = '263fb2ecd29465e8fb375395d5f818862c8e2ab8'
     $dest = "$loader\Mods\DBHVehicleInspector\Scripts\main.lua"
     $old = 'Not installed'
     if (Test-Path -LiteralPath $dest) {

@@ -1,4 +1,4 @@
--- DBH Vehicle Inspector v8
+-- DBH Vehicle Inspector v9
 local function log(s) print("[DBHVI] "..s.."\n") end
 local function safe(f)
     local ok,v=pcall(f)
@@ -24,7 +24,7 @@ local function label(s)
         :gsub("(%l)(%u)","%1 %2"):gsub(" FL$"," Front Left"):gsub(" FR$"," Front Right")
         :gsub(" BL$"," Rear Left"):gsub(" BR$"," Rear Right"))
 end
-local function list(car,remaining,total)
+local function list(car,remaining,total,kit)
     local seen,empty,swaps={},{},{}
     local n=0
     local function visit(actor,depth)
@@ -48,6 +48,16 @@ local function list(car,remaining,total)
             log("detail "..name(slot).." parent="..cls(actor).." initial="..classfield("InitialCarEquipableActorClass")
                 .." default="..classfield("CarEquipableActorClass").." tuning="..classfield("TuningCarEquipable")
                 .." removable="..tostring(prop(slot,"CanBeRemoved")).." type="..tostring(prop(slot,"CarPart")))
+            local tune=classfield("TuningCarEquipable")
+            if tune~="-" then
+                kit.total=kit.total+1
+                if cls(part)~=tune then
+                    local title=label(tune:gsub("^BP_",""):gsub("^%w+_Imported_?",""))
+                    title=title:gsub(" RL$"," Rear Left"):gsub(" RR$"," Rear Right")
+                        :gsub(" L%d*$"," Left"):gsub(" R%d*$"," Right")
+                    kit[#kit+1]=title..(valid(part) and " (replace)" or "")
+                end
+            end
             if correct==true and valid(expected) and prop(slot,"CanBeRemoved")==true then
                 n=n+1
                 local title=label(id)
@@ -100,6 +110,35 @@ local function pages(header,items)
     end
     return out
 end
+local function tuningText(w)
+    return safe(function()
+        local t=w.NbTuningParts
+        if not valid(t) then return "" end
+        local p=t
+        for i=1,20 do
+            if not valid(p) then break end
+            if not p:IsVisible() then return "" end
+            p=p:GetParent()
+        end
+        return t:GetText():ToString()
+    end) or ""
+end
+local function imported(kit,status)
+    local a,b=status:match("(%d+)%s*/%s*(%d+)")
+    local count
+    if a and tonumber(b)>0 and tonumber(a)<=tonumber(b) then count=tonumber(b)-tonumber(a) end
+    if count==0 or status:lower():match("^%s*full kit%s*$") then return {"Imported - Full kit"} end
+    if not kit then return {"Imported - Aim at vehicle body"} end
+    table.sort(kit)
+    if count then
+        if #kit>count then return pages("Imported - Check slots",kit) end
+        if count>#kit then kit[#kit+1]="Unidentified: "..(count-#kit) end
+        return pages("Imported - Missing: "..count,kit)
+    end
+    if kit.total==0 then return {"Imported - No slots detected"} end
+    if #kit==0 then return {"Imported - All detected parts fitted"} end
+    return pages("Imported - Check slots",kit)
+end
 local function clear()
     local a=active
     active=nil
@@ -129,12 +168,16 @@ local function inspect()
                 log("visible "..s)
                 local msg=missing==0 and "All original parts fitted" or ("Missing parts: "..missing)
                 local entries={}
-                if car and missing>0 then
-                    local ok,items=pcall(list,car,missing,tonumber(b))
-                    if not ok then log("slots error "..tostring(items))
-                    elseif items then entries=items end
+                local kit=car and {total=0} or nil
+                if car then
+                    local ok,items=pcall(list,car,missing,tonumber(b),kit)
+                    if not ok then kit=nil; log("slots error "..tostring(items))
+                    elseif items and missing>0 then entries=items end
                 end
-                local panels=pages(msg,entries)
+                local panels=pages("Original - "..msg,entries)
+                local status=tuningText(w)
+                log("imported HUD="..status.." detected="..(kit and kit.total or 0).." unmatched="..(kit and #kit or 0))
+                local other=imported(kit,status)
                 msg=panels[1]
                 local row=StaticConstructObject(StaticFindObject("/Script/UMG.TextBlock"),t:GetOuter())
                 assert(valid(row),"TextBlock unavailable")
@@ -142,7 +185,7 @@ local function inspect()
                 row:SetText(FText(msg))
                 row:SetVisibility(4)
                 assert(valid(box:AddChildToVerticalBox(row)),"no slot")
-                local current={row=row,panels=panels,page=1}
+                local current={row=row,panels=panels,page=1,other=other,otherPage=1}
                 active=current
                 log("added "..msg)
                 local function check()
@@ -150,7 +193,7 @@ local function inspect()
                     local keep=safe(function()
                         return valid(t) and valid(pc) and valid(target) and valid(pc.ItemTargeted)
                             and pc.ItemTargeted:GetAddress()==target:GetAddress()
-                            and t:GetText():ToString()==s and w.SuccessHorizontalBox:IsVisible()
+                            and tuningText(w)==status and t:GetText():ToString()==s and w.SuccessHorizontalBox:IsVisible()
                     end)
                     if not keep then clear(); return end
                     ExecuteWithDelay(300,function() ExecuteInGameThread(check) end)
@@ -184,4 +227,16 @@ local function bind(key,fn)
 end
 local left=bind(Key.LEFT_ARROW or 0x25,function() navigate(-1) end)
 local right=bind(Key.RIGHT_ARROW or 0x27,function() navigate(1) end)
-log("v8 ready arrows="..tostring(left and right))
+local function switchKit()
+    ExecuteInGameThread(function()
+        local a=active
+        if not a or not valid(a.row) then return end
+        a.panels,a.other=a.other,a.panels
+        a.page,a.otherPage=a.otherPage,a.page
+        a.row:SetText(FText(a.panels[a.page]))
+        log("kit "..a.panels[a.page])
+    end)
+end
+local up=bind(Key.UP_ARROW or 0x26,switchKit)
+local down=bind(Key.DOWN_ARROW or 0x28,switchKit)
+log("v9 ready arrows="..tostring(left and right and up and down))
